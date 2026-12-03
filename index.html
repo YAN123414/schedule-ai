@@ -1,0 +1,465 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>校园智能课表助手</title>
+<style>
+*{box-sizing:border-box;margin:0;padding:0;font-family:system-ui,sans-serif}
+:root{--main:#4080ff;--lock:#888;--success:#36c;--warn:#f59e0b;--err:#ef4444}
+body{background:#f6f7f9;color:#222;padding:8px}
+header{display:flex;justify-content:space-between;align-items:center;padding:10px 0 14px}
+.tab-bar{display:flex;gap:6px;flex-wrap:wrap;margin-bottom:12px}
+.tab{padding:7px 12px;border-radius:99px;border:1px solid #ddd;background:#fff;cursor:pointer;font-size:14px}
+.tab.active{background:var(--main);color:#fff;border-color:var(--main)}
+.admin-box{display:flex;gap:8px;align-items:center}
+#adminPwd{width:110px;padding:6px;border:1px solid #ddd;border-radius:6px}
+.btn{padding:6px 10px;border:none;border-radius:6px;background:var(--main);color:#fff;cursor:pointer}
+.btn.warn{background:var(--warn)}
+.btn.err{background:var(--err)}
+
+/* 电脑端课表网格 */
+.pc-cal{display:none;grid-template-columns:100px repeat(7,1fr);gap:4px}
+.pc-cal .time-label{background:#eef4ff;padding:6px;text-align:center;font-size:13px;border-radius:6px}
+.pc-cell{border:1px solid #e2e8f0;border-radius:6px;padding:6px;min-height:72px;background:#fff;cursor:pointer}
+.pc-cell.lock{background:#f8f8f8;color:var(--lock)}
+
+/* 手机端：按天卡片视图 */
+.mobile-cal{display:block}
+.day-tabs{display:flex;overflow-x:auto;gap:6px;padding-bottom:8px}
+.day-tab{white-space:nowrap;padding:6px 10px;border-radius:99px;border:1px solid #ddd}
+.day-tab.active{background:var(--main);color:#fff;border-color:var(--main)}
+.big-sec-card{background:#fff;border-radius:10px;padding:10px;margin-bottom:8px;border:1px solid #e5e7eb}
+.sec-title{font-weight:bold;margin-bottom:6px}
+.sub-item{padding:6px;border-radius:6px;margin:4px 0;background:#f7f8fa}
+.sub-item.lock{background:#f1f1f1;color:#777}
+
+/* NOMI AI */
+.ai-wrap{background:#fff;border-radius:12px;padding:12px;margin-top:10px}
+.nomi{width:120px;height:120px;border-radius:50%;background:linear-gradient(135deg,#e8f0ff,#c7ddff);margin:0 auto;display:flex;align-items:center;justify-content:center;font-size:44px;transition:0.3s}
+.nomi.think{animation:breath 1.2s infinite ease-in-out}
+@keyframes breath{0%{transform:scale(1)}50%{transform:scale(1.06)}100%{transform:scale(1)}}
+.chat-box{margin-top:10px;height:220px;overflow-y:auto;border:1px solid #eee;border-radius:8px;padding:8px}
+.msg{margin:4px 0;padding:7px;border-radius:8px;max-width:85%}
+.msg.user{background:#e8f0ff;margin-left:auto}
+.msg.ai{background:#f1f1f1}
+.ai-input{display:flex;gap:6px;margin-top:8px}
+#aiText{flex:1;padding:8px;border:1px solid #ddd;border-radius:6px}
+
+/* 弹窗 */
+.modal{position:fixed;inset:0;background:rgba(0,0,0,0.4);display:flex;align-items:center;justify-content:center;padding:10px;display:none}
+.modal-inner{background:#fff;border-radius:12px;padding:14px;width:100%;max-width:440px;max-height:80vh;overflow-y:auto}
+.form-item{margin:8px 0}
+.form-item label{display:block;font-size:14px;margin-bottom:3px}
+.form-item input,.form-item select,.form-item textarea{width:100%;padding:7px;border:1px solid #ddd;border-radius:6px}
+.toast{position:fixed;bottom:20px;left:50%;transform:translateX(-50%);background:#222;color:#fff;padding:8px 14px;border-radius:8px;display:none;z:999}
+
+.todo-item{background:#fff;padding:10px;border-radius:8px;margin:6px 0;border-left:4px solid var(--main)}
+.todo-item.high{border-left-color:var(--err)}
+.todo-item.mid{border-left-color:var(--warn)}
+.feedback-box{background:#fff;border-radius:10px;padding:12px}
+
+@media (min-width:768px){
+  .mobile-cal{display:none}
+  .pc-cal{display:grid}
+  .ai-wrap{display:grid;grid-template-columns:140px 1fr;gap:12px}
+  .nomi{width:130px;height:130px}
+}
+</style>
+</head>
+<body>
+<header>
+  <h3>智能课表助手</h3>
+  <div class="admin-box">
+    <input id="adminPwd" placeholder="管理员密码" type="password">
+    <button class="btn" onclick="toggleAdmin()">管理员模式</button>
+  </div>
+</header>
+<div class="tab-bar">
+  <div class="tab active" data-view="schedule">课表</div>
+  <div class="tab" data-view="todo">待办</div>
+  <div class="tab" data-view="ai">AI助手</div>
+  <div class="tab" data-view="feedback">反馈</div>
+  <div class="tab" id="copyModeBtn">📋 副本模式：关闭</div>
+</div>
+
+<!-- 课表视图 -->
+<div id="view-schedule">
+  <div class="mobile-cal">
+    <div class="day-tabs">
+      <div class="day-tab active" data-d="1">周一</div>
+      <div class="day-tab" data-d="2">周二</div>
+      <div class="day-tab" data-d="3">周三</div>
+      <div class="day-tab" data-d="4">周四</div>
+      <div class="day-tab" data-d="5">周五</div>
+      <div class="day-tab" data-d="6">周六</div>
+      <div class="day-tab" data-d="7">周日</div>
+    </div>
+    <div id="dayContent"></div>
+  </div>
+  <div class="pc-cal" id="pcCal"></div>
+</div>
+
+<!-- 待办 -->
+<div id="view-todo" style="display:none">
+  <div class="todo-list" id="todoList"></div>
+  <button class="btn" onclick="openTodoModal()">新增待办</button>
+</div>
+
+<!-- AI助手 -->
+<div id="view-ai" style="display:none">
+  <div class="ai-wrap">
+    <div>
+      <div class="nomi" id="nomi">🙂</div>
+      <div style="text-align:center;margin-top:6px;font-size:14px" id="nomiTip">待机</div>
+    </div>
+    <div>
+      <div class="chat-box" id="chatBox"></div>
+      <div class="ai-input">
+        <input id="aiText" placeholder="描述课程或者待办...">
+        <button class="btn" onclick="sendAi()">发送</button>
+        <button class="btn" onclick="startRec()">🎤</button>
+      </div>
+    </div>
+  </div>
+</div>
+
+<!-- 反馈 -->
+<div id="view-feedback" style="display:none">
+  <div class="feedback-box">
+    <div class="form-item">
+      <label>反馈类型</label>
+      <select id="feedType">
+        <option>bug</option>
+        <option>建议</option>
+        <option>其他</option>
+      </select>
+    </div>
+    <div class="form-item">
+      <label>内容</label>
+      <textarea id="feedMsg" rows="4"></textarea>
+    </div>
+    <button class="btn" onclick="submitFeed()">提交反馈</button>
+  </div>
+</div>
+
+<!-- 弹窗 -->
+<div class="modal" id="modal">
+  <div class="modal-inner" id="modalBody"></div>
+</div>
+<div class="toast" id="toast"></div>
+
+<script>
+// ========= 基础配置：你们学校作息 =========
+const bigSecInfo = [
+  {big:1,s1:"08:20-09:05",rest:"09:05-09:10（休息5分钟）",s2:"09:10-09:55"},
+  {big:2,s1:"10:10-10:55",rest:"10:55-11:00（休息5分钟）",s2:"11:00-11:45"},
+  {big:3,s1:"14:20-15:05",rest:"15:05-15:10（休息5分钟）",s2:"15:10-15:55"},
+  {big:4,s1:"16:05-16:50",rest:"16:50-16:55（休息5分钟）",s2:"16:55-17:40"},
+  {big:5,s1:"18:20-19:05",rest:"19:05-19:10（休息5分钟）",s2:"19:10-19:55"},
+  {big:6,s1:"20:00-20:45",rest:"20:45-20:50（休息5分钟）",s2:"20:50-21:35"},
+];
+const weekName = ["","周一","周二","周三","周四","周五","周六","周日"];
+
+// 全局状态
+let isAdmin = false;
+let copyMode = false;
+let curDay = new Date().getDay();
+if(curDay===0)curDay=7;
+if(curDay===1)curDay=1;
+let officialCourses = JSON.parse(localStorage.getItem("officialCourses")||"[]");
+let copyCourses = JSON.parse(localStorage.getItem("copyCourses")||"[]");
+let todoList = JSON.parse(localStorage.getItem("todoList")||"[]");
+let nomiState = "idle";
+
+function saveData(){
+  localStorage.setItem("officialCourses",JSON.stringify(officialCourses));
+  localStorage.setItem("copyCourses",JSON.stringify(copyCourses));
+  localStorage.setItem("todoList",JSON.stringify(todoList));
+}
+
+// 切换NOMI表情
+function setNomiStatus(st){
+  nomiState=st;
+  const el = document.getElementById("nomi");
+  const tip = document.getElementById("nomiTip");
+  el.classList.remove("think");
+  switch(st){
+    case "idle": el.innerText="🙂";tip.innerText="待机";break;
+    case "listen": el.innerText="👂";tip.innerText="聆听中";break;
+    case "thinking": el.innerText="🤔";tip.innerText="思考中";el.classList.add("think");break;
+    case "success": el.innerText="😄";tip.innerText="添加成功";break;
+    case "warn": el.innerText="😮";tip.innerText="检测到冲突";break;
+    case "confuse": el.innerText="🤷";tip.innerText="信息不足";break;
+  }
+  if(["success","warn","confuse"].includes(st)){
+    setTimeout(()=>setNomiStatus("idle"),2200);
+  }
+}
+
+function showToast(msg){
+  const t = document.getElementById("toast");
+  t.innerText=msg;
+  t.style.display="block";
+  setTimeout(()=>t.style.display="none",2000);
+}
+
+// 管理员
+function toggleAdmin(){
+  const pwd = document.getElementById("adminPwd").value.trim();
+  if(!isAdmin){
+    if(pwd === "12345678"){
+      isAdmin=true;showToast("✅已进入管理员模式，可以修改官方课表");
+    }else showToast("❌密码错误");
+  }else{
+    isAdmin=false;showToast("已退出管理员模式");
+  }
+  renderSchedule();
+}
+
+// 副本开关
+document.getElementById("copyModeBtn").onclick=()=>{
+  copyMode = !copyMode;
+  document.getElementById("copyModeBtn").innerText = copyMode ? "📋 副本模式：开启" : "📋 副本模式：关闭";
+  renderSchedule();
+}
+
+// 标签切换
+document.querySelectorAll(".tab").forEach(tab=>{
+  tab.onclick=()=>{
+    document.querySelectorAll(".tab").forEach(i=>i.classList.remove("active"));
+    tab.classList.add("active");
+    const v = tab.dataset.view;
+    document.querySelectorAll("[id^='view-']").forEach(d=>d.style.display="none");
+    document.getElementById("view-"+v).style.display="block";
+    if(v==="schedule")renderSchedule();
+    if(v==="todo")renderTodo();
+  }
+})
+
+// 星期切换（手机）
+document.querySelectorAll(".day-tab").forEach(d=>{
+  d.onclick=()=>{
+    document.querySelectorAll(".day-tab").forEach(i=>i.classList.remove("active"));
+    d.classList.add("active");
+    curDay = Number(d.dataset.d);
+    renderSchedule();
+  }
+})
+
+// 渲染课表
+function renderSchedule(){
+  renderMobileCal();
+}
+function renderMobileCal(){
+  const wrap = document.getElementById("dayContent");
+  let html="";
+  bigSecInfo.forEach(bs=>{
+    html += `<div class="big-sec-card">
+      <div class="sec-title">第${bs.big}大节 ${bs.s1} | ${bs.rest} | ${bs.s2}</div>`;
+    // 查询课程
+    const oC = officialCourses.find(x=>x.weekDay===curDay && x.bigSection===bs.big && x.subSection==="all");
+    const c1 = copyCourses.find(x=>x.weekDay===curDay && x.bigSection===bs.big && x.subSection===1);
+    const c2 = copyCourses.find(x=>x.weekDay===curDay && x.bigSection===bs.big && x.subSection===2);
+
+    if(oC){
+      html += `<div class="sub-item lock">小节一：${oC.courseName}｜${oC.teacher}｜${oC.room} 🔒</div>`;
+      html += `<div class="sub-item lock">小节二：${oC.courseName}｜${oC.teacher}｜${oC.room} 🔒</div>`;
+    }else{
+      html += `<div class="sub-item ${c1?'':'lock'}" onclick="openSubEdit(${curDay},${bs.big},1)">小节一：${c1?c1.courseName:"空闲，点击安排"}</div>`;
+      html += `<div class="sub-item ${c2?'':'lock'}" onclick="openSubEdit(${curDay},${bs.big},2)">小节二：${c2?c2.courseName:"空闲，点击安排"}</div>`;
+    }
+    html += "</div>";
+  })
+  wrap.innerHTML=html;
+}
+
+function openSubEdit(wd,bs,ss){
+  if(!copyMode){showToast("⚠️请先开启副本模式才能新增小节安排");return;}
+  const old = copyCourses.find(x=>x.weekDay===wd&&x.bigSection===bs&&x.subSection===ss);
+  const body = `
+  <div class="form-item"><label>课程名称</label><input id="cName" value="${old?old.courseName:''}"></div>
+  <div class="form-item"><label>老师</label><input id="cTea" value="${old?old.teacher:''}"></div>
+  <div class="form-item"><label>教室</label><input id="cRoom" value="${old?old.room:''}"></div>
+  <div class="form-item">
+    <label>周类型</label>
+    <select id="cWeekType">
+      <option value="0" ${old?.weekType===0?'selected':''}>每周</option>
+      <option value="1" ${old?.weekType===1?'selected':''}>单周</option>
+      <option value="2" ${old?.weekType===2?'selected':''}>双周</option>
+    </select>
+  </div>
+  <div style="display:flex;gap:6px;margin-top:10px">
+    <button class="btn" onclick="saveSub(${wd},${bs},${ss})">保存</button>
+    ${old?'<button class="btn err" onclick="delSub('+wd+','+bs+','+ss+')">删除</button>':''}
+    <button class="btn warn" onclick="closeModal()">关闭</button>
+  </div>
+  `;
+  document.getElementById("modalBody").innerHTML=body;
+  document.getElementById("modal").style.display="flex";
+}
+function closeModal(){document.getElementById("modal").style.display="none"}
+function saveSub(wd,bs,ss){
+  const name = document.getElementById("cName").value.trim();
+  if(!name){showToast("课程名称不能为空");return}
+  const obj={
+    weekDay:wd,bigSection:bs,subSection:ss,
+    courseName:name,
+    teacher:document.getElementById("cTea").value.trim(),
+    room:document.getElementById("cRoom").value.trim(),
+    weekType:Number(document.getElementById("cWeekType").value)
+  }
+  const idx = copyCourses.findIndex(x=>x.weekDay===wd&&x.bigSection===bs&&x.subSection===ss);
+  if(idx>=0) copyCourses[idx]=obj;
+  else copyCourses.push(obj);
+  saveData();closeModal();renderSchedule();showToast("✅小节安排已保存");
+}
+function delSub(wd,bs,ss){
+  copyCourses = copyCourses.filter(x=>!(x.weekDay===wd&&x.bigSection===bs&&x.subSection===ss));
+  saveData();closeModal();renderSchedule();showToast("已删除");
+}
+
+// 冲突检测（你的自研函数，答辩重点）
+function checkConflict(item){
+  if(item.type==="course"){
+    let list = [...officialCourses];
+    if(copyMode) list = list.concat(copyCourses);
+    for(let c of list){
+      if(c.weekDay !== item.weekDay) continue;
+      if(c.bigSection !== item.bigSection) continue;
+      if(c.subSection === "all" || item.subSection === "all"){
+        return {hasConflict:true,info:"该大节已有课程"}
+      }
+      if(c.subSection === item.subSection){
+        return {hasConflict:true,info:"该小节已有安排"}
+      }
+    }
+  }
+  return {hasConflict:false}
+}
+function addCourseToCopy(c){
+  copyCourses.push(c);saveData();renderSchedule();
+}
+function addTodo(t){
+  todoList.push(t);saveData();renderTodo();
+}
+
+// ========= AI调用函数（对接Vercel中转 /api/ai） =========
+async function callAIBackend(userInput) {
+  setNomiStatus("thinking");
+  try {
+    const resp = await fetch("/api/ai", {
+      method: "POST",
+      headers: {"Content-Type": "application/json"},
+      body: JSON.stringify({ content: userInput })
+    });
+    const aiData = await resp.json();
+    if (aiData.type === "error") {
+      setNomiStatus("confuse");
+      showToast("❌ " + aiData.msg);
+      return;
+    }
+    const checkRes = checkConflict(aiData);
+    if (checkRes.hasConflict) {
+      setNomiStatus("warn");
+      showToast("⚠️时间冲突：" + checkRes.info);
+      return;
+    }
+    if (aiData.type === "course") addCourseToCopy(aiData);
+    else if (aiData.type === "todo") addTodo(aiData);
+    setNomiStatus("success");
+    showToast("✅成功添加到你的课表副本！");
+  } catch (err) {
+    console.error(err);
+    setNomiStatus("confuse");
+    showToast("AI服务调用失败，请稍后重试");
+  }
+}
+
+function sendAi(){
+  const txt = document.getElementById("aiText").value.trim();
+  if(!txt) return;
+  const box = document.getElementById("chatBox");
+  box.innerHTML += `<div class="msg user">${txt}</div>`;
+  document.getElementById("aiText").value="";
+  callAIBackend(txt);
+}
+
+// 语音识别
+let rec;
+function startRec(){
+  if(!window.webkitSpeechRecognition){showToast("你的浏览器不支持语音");return}
+  rec = new window.webkitSpeechRecognition();
+  rec.lang="zh-CN";
+  rec.onstart=()=>setNomiStatus("listen");
+  rec.onresult=(e)=>{
+    const t = e.results[0][0].transcript;
+    document.getElementById("aiText").value = t;
+    sendAi();
+  }
+  rec.start();
+}
+
+// 待办
+function renderTodo(){
+  const wrap = document.getElementById("todoList");
+  let html="";
+  todoList.forEach((t,i)=>{
+    html += `<div class="todo-item ${t.priority===1?'high':t.priority===2?'mid':''}">
+      <div><b>${t.title}</b></div>
+      <div>截止：${t.deadline}</div>
+      <div>备注：${t.remark||"-"}</div>
+      <button class="btn err" onclick="delTodo(${i})">删除</button>
+    </div>`
+  })
+  wrap.innerHTML=html;
+}
+function openTodoModal(){
+  const body=`
+  <div class="form-item"><label>标题</label><input id="tTitle"></div>
+  <div class="form-item"><label>截止时间 YYYY-MM-DD HH:mm</label><input id="tTime"></div>
+  <div class="form-item"><label>优先级</label>
+  <select id="tPri">
+    <option value="1">高</option><option value="2">中</option><option value="3">低</option>
+  </select>
+  </div>
+  <div class="form-item"><label>备注</label><textarea id="tRem"></textarea></div>
+  <div style="display:flex;gap:6px">
+    <button class="btn" onclick="saveTodo()">保存</button>
+    <button class="btn warn" onclick="closeModal()">关闭</button>
+  </div>
+  `;
+  document.getElementById("modalBody").innerHTML=body;
+  document.getElementById("modal").style.display="flex";
+}
+function saveTodo(){
+  const todo={
+    type:"todo",
+    title:document.getElementById("tTitle").value.trim(),
+    deadline:document.getElementById("tTime").value.trim(),
+    priority:Number(document.getElementById("tPri").value),
+    remark:document.getElementById("tRem").value.trim()
+  }
+  if(!todo.title||!todo.deadline){showToast("标题和截止时间必填");return}
+  todoList.push(todo);saveData();closeModal();renderTodo();
+}
+function delTodo(i){
+  todoList.splice(i,1);saveData();renderTodo();
+}
+
+// 反馈
+function submitFeed(){
+  const fd = {
+    type:document.getElementById("feedType").value,
+    msg:document.getElementById("feedMsg").value
+  }
+  let feeds = JSON.parse(localStorage.getItem("feeds")||"[]");
+  feeds.push(fd);
+  localStorage.setItem("feeds",JSON.stringify(feeds));
+  showToast("✅反馈提交成功");
+  document.getElementById("feedMsg").value="";
+}
+
+renderSchedule();
+</script>
+</html>
